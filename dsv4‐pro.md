@@ -177,7 +177,7 @@ python3 -m sglang.launch_server --model-path ${MODEL_PATH} \
   --deepep-mode auto \
   --disable-radix-cache 
 ```
-### Decode
+### Prefil
 ```
 #!/bin/bash
 
