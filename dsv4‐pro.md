@@ -1,5 +1,5 @@
-PD+cpp
-Decode
+# PD+cpp
+### Decode
 ```
 #!/bin/bash
 
@@ -356,4 +356,26 @@ python3 -m sglang.launch_server --model-path ${MODEL_PATH} \
   --deepep-mode auto \
   --disable-radix-cache 
 
+```
+### Router
+
+```
+#!/bin/bash
+### 路由服务 在P节点启动
+unset http_proxy
+unset https_proxy
+unset HTTP_PROXY
+unset HTTPS_PROXY
+clear
+unset no_proxy
+#cd /home/w/sglang_dsv4/sglang
+#export PYTHONPATH=/home/w/sglang_dsv4/sglang/python:$PYTHONPATH
+# export MODEL_PATH=/home/weights/deepseekv4-flash-w8a8-mtp
+export MODEL_PATH=/home/weights/DeepSeek-V4-Flash-0731-w8a8
+export RUST_BACKTRACE=1
+python -m sglang_router.launch_router \
+    --pd-disaggregation --policy cache_aware \
+    --prefill http://80.5.17.39:30000 8998 \
+    --decode http://80.5.17.37:30000 \
+    --host 0.0.0.0 --port 6699 \
 ```
