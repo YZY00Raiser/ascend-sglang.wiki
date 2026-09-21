@@ -1,6 +1,7 @@
 PD+cpp
 Decode
-`#!/bin/bash
+`
+#!/bin/bash
 
 # ===== Cleanup =====
 unset https_proxy http_proxy HTTPS_PROXY HTTP_PROXY ASCEND_LAUNCH_BLOCKING
@@ -177,7 +178,8 @@ python3 -m sglang.launch_server --model-path ${MODEL_PATH} \
   --disable-radix-cache 
 `
 Prefil
-`#!/bin/bash
+`
+#!/bin/bash
 
 # ===== Cleanup =====
 unset https_proxy http_proxy HTTPS_PROXY HTTP_PROXY ASCEND_LAUNCH_BLOCKING
