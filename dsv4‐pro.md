@@ -381,7 +381,7 @@ python -m sglang_router.launch_router \
 ```
 
 # PD pcp
-###Prefil
+### Decode
 ```
 #!/bin/bash
 
