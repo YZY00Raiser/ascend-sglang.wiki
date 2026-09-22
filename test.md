@@ -1,4 +1,4 @@
-'''
+```
 
 #!/bin/bash
 
@@ -181,4 +181,4 @@ python3 -m sglang.launch_server --model-path ${MODEL_PATH} \
   --enable-prefill-cp --cp-strategy interleave \
 2>&1 | tee sglang_server_$(date +%Y%m%d_%H%M%S).log
 
-'''
+```
