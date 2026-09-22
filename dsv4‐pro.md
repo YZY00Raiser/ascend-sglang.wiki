@@ -175,7 +175,14 @@ python3 -m sglang.launch_server --model-path ${MODEL_PATH} \
   --cuda-graph-bs-decode 1 2 \
   --moe-a2a-backend deepep \
   --deepep-mode auto \
-  --disable-radix-cache 
+  --disable-radix-cache \
+  --speculative-algorithm DSPARK \
+  --speculative-draft-model-path "${MODEL_PATH}" \
+  --speculative-draft-model-quantization modelslim \
+  --speculative-draft-attention-backend ascend \
+  --speculative-num-draft-tokens 6 \
+  --speculative-dspark-block-size 5 \
+
 ```
 ### Prefil
 ```
