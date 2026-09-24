@@ -1,3 +1,4 @@
+```
 #!/bin/bash
 
 # ===== Cleanup =====
@@ -214,3 +215,4 @@ python3 -m sglang.launch_server --model-path ${MODEL_PATH} \
 
 
 #   --disable-cuda-graph \
+```
