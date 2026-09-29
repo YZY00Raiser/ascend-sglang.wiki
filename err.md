@@ -1,3 +1,4 @@
+```
 [2026-09-29 20:53:35] The 'attentions' library is not installed. Falling back to native layernorm. Installing this library may improve performance on NPU. See: sgl-project/sgl-kernel-npu
 [2026-09-29 20:53:38] deepep MoE is enabled. The expert parallel size is adjusted from 1 to the tensor parallel size [32].
 [2026-09-29 20:53:38] get env SGLANG_RAGGED_VERIFY_MODE = static
@@ -572,4 +573,4 @@ RuntimeError: The Inner error is reported as above. The process exits for this i
 Since the operator is called asynchronously, the stacktrace may be inaccurate. If you want to get the accurate stacktrace, please set the environment variable ASCEND_LAUNCH_BLOCKING=1.
 Note: ASCEND_LAUNCH_BLOCKING=1 will force ops to run in synchronous mode, resulting in performance degradation. Please unset ASCEND_LAUNCH_BLOCKING in time after debugging.
 [ERROR] 2026-09-29-21:03:05 (PID:7795, Device:7, RankID:-1) ERR00100 PTA call acl api failed.
-
+```
