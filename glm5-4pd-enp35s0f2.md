@@ -31,6 +31,10 @@ export SGLANG_DISAGGREGATION_WAITING_TIMEOUT=1200
 P_IP=('141.61.94.111' '141.61.94.113')
 D_IP=('141.61.94.118' '141.61.94.119')
 
+# 每个节点的网卡，与 IP 数组一一对应，可单独设置
+P_NIC=('enp35s0f2' 'enp34s0f1')
+D_NIC=('enp196s0f0' 'enp196s0f0')
+
 # pd传输，IP设置为P节点
 export ASCEND_MF_STORE_URL="tcp://${P_IP[0]}:24670"
 # 模型路径
@@ -49,12 +53,12 @@ do
     then
         echo "${P_IP[$i]}"
         export TASK_QUEUE_ENABLE=2
-        export HCCL_SOCKET_IFNAME=enp34s0f1
-        export GLOO_SOCKET_IFNAME=enp34s0f1
+        export HCCL_SOCKET_IFNAME=${P_NIC[$i]}
+        export GLOO_SOCKET_IFNAME=${P_NIC[$i]}
         export DEEPEP_HCCL_BUFFSIZE=2500
         ### 这个不能去掉，开启pp时需要首层有topk_idnex
         export SGLANG_PP_LAYER_PARTITION=18,20,24,16
-        
+
         # P节点
         python -m sglang.launch_server \
             --model-path "${MODEL_PATH}" \
@@ -109,8 +113,8 @@ do
         echo "${D_IP[$i]}"
         export SGLANG_ENABLE_OVERLAP_PLAN_STREAM=1
         export SGLANG_ENABLE_SPEC_V2=1
-        export HCCL_SOCKET_IFNAME=enp196s0f0
-        export GLOO_SOCKET_IFNAME=enp196s0f0
+        export HCCL_SOCKET_IFNAME=${D_NIC[$i]}
+        export GLOO_SOCKET_IFNAME=${D_NIC[$i]}
         export DEEPEP_HCCL_BUFFSIZE=1200
         export SGLANG_DEEPEP_NUM_MAX_DISPATCH_TOKENS_PER_RANK=16
         export TASK_QUEUE_ENABLE=0
