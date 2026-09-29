@@ -1,3 +1,4 @@
+```
 #!/bin/bash
 
 export ASCEND_MF_TRANSFER_PROTOCOL="device_urma"
@@ -155,4 +156,5 @@ do
         break
     fi
 done
+```
 
