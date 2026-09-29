@@ -33,7 +33,7 @@ D_IP=('141.61.94.118' '141.61.94.119')
 
 # 每个节点的网卡，与 IP 数组一一对应，可单独设置
 P_NIC=('enp35s0f2' 'enp34s0f1')
-D_NIC=('enp196s0f0' 'enp196s0f0')
+D_NIC=('enp34s0f1' 'enp34s0f1')
 
 # pd传输，IP设置为P节点
 export ASCEND_MF_STORE_URL="tcp://${P_IP[0]}:24670"
