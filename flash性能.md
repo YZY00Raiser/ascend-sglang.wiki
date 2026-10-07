@@ -50,7 +50,7 @@ export SGLANG_DSPARK_QUANT_AUDIT_STRICT=0
 
 # path
 export PYTHONPATH=/home/sbw/sglang/python:$PYTHONPATH
-#LOG_DIR=/home/w00889861/sglang_dsv4/log
+#LOG_DIR=/home/w00/sglang_dsv4/log
 
 MODEL_PATH=/home/weights/DeepSeek-V4-Flash-0731-w8a8
 #MODEL_PATH=/home/weights/deepseekv4-flash-w8a8-mtp
@@ -88,7 +88,7 @@ do
 
         # 强制负载均衡
         #export SGLANG_SIMULATE_ROUND_ROBIN_EXPERTS=1
-        # export SGLANG_EXPERT_DISTRIBUTION_RECORDER_DIR=/home/w00889861/sglang_dsv4/eplb1
+        # export SGLANG_EXPERT_DISTRIBUTION_RECORDER_DIR=/home/w00/sglang_dsv4/eplb1
 
         export SGLANG_ENABLE_WAR_BARRIER=1
         export SGLANG_FORCE_COARSE_WAR_BARRIER=1
@@ -96,7 +96,7 @@ do
 	export SGLANG_PROFILE_WITH_STACK=False
         #debug
         export SGLANG_DISAGG_PREFILL_EARLY_SEND_CACHED_PREFIX=1
-            # --init-expert-location /home/w00889861/sglang_dsv4/eplb1/expert_distribution_recorder_1790087957.1356523.pt \
+            # --init-expert-location /home/w00/sglang_dsv4/eplb1/expert_distribution_recorder_1790087957.1356523.pt \
             # --eplb-rebalance-num-iterations 2048 --expert-distribution-recorder-buffer-size 2048 --expert-distribution-recorder-mode stat --ep-dispatch-algorithm static \
             # --enable-prefill-cp --cp-strategy interleave \
             # --json-model-override-args {"use_index_cache":true , "index_topk_freq":4, "index_topk_pattern":null} \
@@ -182,8 +182,8 @@ done
 # unset HTTPS_PROXY
 # clear
 # unset no_proxy
-# cd /home/w00889861/sglang_dsv4/sglang
-# export PYTHONPATH=/home/w00889861/sglang_dsv4/sglang/python:$PYTHONPATH
+# cd /home/w00/sglang_dsv4/sglang
+# export PYTHONPATH=/home/w00/sglang_dsv4/sglang/python:$PYTHONPATH
 # # export MODEL_PATH=/home/weights/deepseekv4-flash-w8a8-mtp
 # export MODEL_PATH=/home/weights/DeepSeek-V4-Flash-0731-w8a8
 # export RUST_BACKTRACE=1
