@@ -1,3 +1,4 @@
+```
 #!/bin/bash
 unset http_proxy
 unset https_proxy
@@ -194,3 +195,4 @@ done
 #     --host 0.0.0.0 --port 6699 \
 #     --queue-timeout-secs 300 \
 #     --prometheus-port 9301
+```
