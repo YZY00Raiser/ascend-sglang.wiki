@@ -182,3 +182,30 @@ python3 -m sglang.launch_server --model-path ${MODEL_PATH} \
   2>&1 | tee sglang_server_${NODE_IPS[$i]}_$(date +%Y%m%d_%H%M%S).log
 
 ```
+
+```
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 6069, in run_scheduler_process
+    scheduler = Scheduler(server_args, port_args)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 552, in __init__
+    self.init_model_worker()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 1100, in init_model_worker
+    self.init_tp_model_worker()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 1012, in init_tp_model_worker
+    self.tp_worker = TpModelWorker(**worker_kwargs)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/tp_worker.py", line 314, in __init__
+    self._init_model_runner()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/tp_worker.py", line 478, in _init_model_runner
+    self._model_runner = ModelRunner(
+                         ^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner.py", line 397, in __init__
+    self.init_spec_aux_hidden_state()
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner.py", line 564, in init_spec_aux_hidden_state
+    resolve_spec_aux_hidden_state_config(
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner_components/spec_aux_hidden_state.py", line 64, in resolve_spec_aux_hidden_state_config
+    _resolve_dflash_aux_hidden_state(
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner_components/spec_aux_hidden_state.py", line 198, in _resolve_dflash_aux_hidden_state
+    raise ValueError(
+ValueError: DSPARK requires markov_rank > 0 in the draft config, got markov_rank=0.
+```
