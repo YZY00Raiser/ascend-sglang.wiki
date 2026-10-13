@@ -54,11 +54,11 @@ export SGLANG_OPT_DEEPGEMM_HC_PRENORM=False
 export SGLANG_OPT_USE_TILELANG_MHC_POST=False
 export SGLANG_OPT_FP8_WO_A_GEMM=False
 
-#export PYTHONPATH=/home/l00567497/sglang/python:$PYTHONPATH
+#export PYTHONPATH=/home/l/sglang/python:$PYTHONPATH
 export MODEL_PATH=/mnt/share/weight/DeepSeek-V4-Flash-0731/
 
 # PLOG
-export COLLECT_LOGS_PATH=/mnt/share/y30082119/plog  # 设置用于收集日志的环境路径变量
+export COLLECT_LOGS_PATH=/mnt/share/y/plog  # 设置用于收集日志的环境路径变量
 rm -rf "$COLLECT_LOGS_PATH"
 mkdir "$COLLECT_LOGS_PATH"
 
@@ -111,5 +111,5 @@ python3 -m sglang.launch_server --model-path ${MODEL_PATH} \
 128k1k 90prefixcache压测
 
 ```
-python3 -m sglang.bench_serving   --dataset-name generated-shared-prefix   --backend sglang --host 127.0.0.1 --port 8001   --gsp-num-groups 1 --gsp-prompts-per-group 64   --gsp-system-prompt-len 117965 --gsp-question-len 13107 --gsp-output-len 1024   --max-concurrency 64 --warmup-requests 8 --cache-report --dataset-path /mnt/share/y30082119/dataset/ShareGPT_V3_unfiltered_cleaned_split.json
+python3 -m sglang.bench_serving   --dataset-name generated-shared-prefix   --backend sglang --host 127.0.0.1 --port 8001   --gsp-num-groups 1 --gsp-prompts-per-group 64   --gsp-system-prompt-len 117965 --gsp-question-len 13107 --gsp-output-len 1024   --max-concurrency 64 --warmup-requests 8 --cache-report --dataset-path /mnt/share/y/dataset/ShareGPT_V3_unfiltered_cleaned_split.json
 ```
