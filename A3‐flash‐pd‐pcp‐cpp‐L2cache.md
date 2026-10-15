@@ -1,4 +1,5 @@
 服务
+```
 #!/bin/bash
 unset http_proxy
 unset https_proxy
@@ -188,6 +189,6 @@ done
 #     --decode http://80.5.17.37:30000 \
 #     --host 0.0.0.0 --port 6699 \
 #     --queue-timeout-secs 300 \
-#     --prometheus-port 9301```
+#     --prometheus-port 9301
 
 ```
