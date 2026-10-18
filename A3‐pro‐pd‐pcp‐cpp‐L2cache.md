@@ -21,7 +21,7 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 source /usr/local/memfabric_hybrid/set_env.sh
 
 # ===== Environment =====
-#export PYTHONPATH=/home/w00889861/dsv4/sglang/python:$PYTHONPATH
+#export PYTHONPATH=/home/w/dsv4/sglang/python:$PYTHONPATH
 
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export MF_HYBM_USE_VMM_SEGMENT=1
@@ -64,7 +64,7 @@ unset HCCL_SOCKET_FAMILY 2>/dev/null || true
 unset RANK_TABLE_FILE 2>/dev/null || true
 
 # 设置基础收集路径
-export COLLECT_LOGS_PATH=/home/y30082119/long-test-pro/plog
+export COLLECT_LOGS_PATH=/home/y/long-test-pro/plog
 
 # 创建带时间戳的子目录
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
