@@ -1,6 +1,6 @@
 
 P节点
-'''
+```
 #!/usr/bin/env bash
 source /home/sbw/common.sh
 #export PYTHONPATH=/home/sbw/sglang/python:$PYTHONPATH
@@ -19,4 +19,4 @@ exec python3 -m sglang.launch_server --model-path "$MODEL_PATH" \
  --kv-cache-dtype bfloat16 --disable-cuda-graph --load-balance-method round_robin \
  --enable-metrics --enable-cache-report "$@"
 
-'''
+```
