@@ -1,4 +1,4 @@
-common.sh
+## common.sh
 ```
 #!/usr/bin/env bash
 set -e
@@ -36,7 +36,7 @@ cd "$BASE"
 
 ```
 
-P节点
+## P节点
 ```
 #!/usr/bin/env bash
 source /home/sbw/common.sh
@@ -58,7 +58,7 @@ exec python3 -m sglang.launch_server --model-path "$MODEL_PATH" \
 
 ```
 
-D节点
+## D节点
 ```
 #!/usr/bin/env bash
 source /home/sbw/common.sh
