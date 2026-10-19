@@ -2,7 +2,7 @@
 ```
 "#!/usr/bin/env bash
 set -e
-BASE=/home/l00876264/dsv4_flash_pd
+BASE=/home/l/dsv4_flash_pd
 MODEL_PATH=/home/weights/DeepSeek-V4-Flash-0731-w8a8
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy
 export NO_PROXY='*' no_proxy='*'
@@ -40,7 +40,7 @@ export DEEPEP_NORMAL_LONG_SEQ_PER_ROUND_TOKENS=8192 DEEPEP_NORMAL_LONG_SEQ_ROUND
 export DEEPEP_NORMAL_COMBINE_ENABLE_LONG_SEQ=1 SGLANG_ENABLE_TP_MEMORY_INBALANCE_CHECK=0
 export SGLANG_ENABLE_WAR_BARRIER=1 SGLANG_FORCE_COARSE_WAR_BARRIER=1 SGLANG_PROFILE_WITH_STACK=False
 test ""$(sha256sum /sgl-workspace/sglang/python/sglang/srt/managers/schedule_policy.py | cut -d "" "" -f 1)"" = 757338d134462f97fee926c372ac2c373b5618197c535d44421edfd9f06a1430 || { echo ""schedule_policy SHA mismatch"" >&2; exit 2; }
-test ""$(sha256sum /home/l00876264/dsv4_flash_pd/scripts/expert-layout-ais-replicas16.json | cut -d "" "" -f 1)"" = 30ed0e40c8bc9b0d0b62d7c0e9b8e8760f8872bff317498cfa3787305dca4402 || { echo ""expert layout SHA mismatch"" >&2; exit 2; }
+test ""$(sha256sum /home/l/dsv4_flash_pd/scripts/expert-layout-ais-replicas16.json | cut -d "" "" -f 1)"" = 30ed0e40c8bc9b0d0b62d7c0e9b8e8760f8872bff317498cfa3787305dca4402 || { echo ""expert layout SHA mismatch"" >&2; exit 2; }
 exec python3 -m sglang.launch_server --model-path ""$MODEL_PATH"" \
  --page-size 128 --tp-size 16 --trust-remote-code --device npu --attention-backend dsv4 \
  --watchdog-timeout 9000 --host 192.168.25.209 --port 31000 \
@@ -50,7 +50,7 @@ exec python3 -m sglang.launch_server --model-path ""$MODEL_PATH"" \
  --dp-size 16 --enable-dp-attention --tokenizer-worker-num 16 \
  --moe-a2a-backend deepep --deepep-mode normal --quantization modelslim --enable-dp-lm-head \
  --kv-cache-dtype bfloat16 --disable-cuda-graph --load-balance-method round_robin \
- --enable-metrics --enable-cache-report  --chunked-prefill-size 32768 --init-expert-location /home/l00876264/dsv4_flash_pd/scripts/expert-layout-ais-replicas16.json --ep-dispatch-algorithm dynamic --ep-num-redundant-experts 16 --dp-size 4 --enable-prefill-cp --cp-strategy zigzag --optimistic-prefill-attempts 1 --prefill-max-requests 256 --json-model-override-args '{""use_index_cache"":true,""index_topk_freq"":2}' --expert-distribution-recorder-mode stat --expert-distribution-recorder-buffer-size 512 ""$@""
+ --enable-metrics --enable-cache-report  --chunked-prefill-size 32768 --init-expert-location /home/l/dsv4_flash_pd/scripts/expert-layout-ais-replicas16.json --ep-dispatch-algorithm dynamic --ep-num-redundant-experts 16 --dp-size 4 --enable-prefill-cp --cp-strategy zigzag --optimistic-prefill-attempts 1 --prefill-max-requests 256 --json-model-override-args '{""use_index_cache"":true,""index_topk_freq"":2}' --expert-distribution-recorder-mode stat --expert-distribution-recorder-buffer-size 512 ""$@""
 #!/usr/bin/env bash
 source ""$(cd -- ""$(dirname -- ""${BASH_SOURCE[0]}"")"" && pwd)/common.sh""
 export HCCL_BUFFSIZE=200 DEEPEP_HCCL_BUFFSIZE=1200 DEEPEP_NORMAL_LONG_SEQ_ROUND=8 DEEPEP_NORMAL_LONG_SEQ_PER_ROUND_TOKENS=2048
