@@ -54,11 +54,11 @@ export SGLANG_OPT_DEEPGEMM_HC_PRENORM=False
 export SGLANG_OPT_USE_TILELANG_MHC_POST=False
 export SGLANG_OPT_FP8_WO_A_GEMM=False
 
-#export PYTHONPATH=/home/l00567497/sglang/python:$PYTHONPATH
+#export PYTHONPATH=/home/l/sglang/python:$PYTHONPATH
 export MODEL_PATH=/home/weights/DeepSeek-V4-Flash-0731/
 
 # PLOG
-export COLLECT_LOGS_PATH=/home/y30082119/plog  # 设置用于收集日志的环境路径变量
+export COLLECT_LOGS_PATH=/home/y/plog  # 设置用于收集日志的环境路径变量
 rm -rf ""$COLLECT_LOGS_PATH""
 mkdir ""$COLLECT_LOGS_PATH""
 
