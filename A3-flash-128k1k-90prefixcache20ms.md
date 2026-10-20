@@ -1,6 +1,6 @@
 ## 服务
 ```
-"#!/usr/bin/env bash
+#!/usr/bin/env bash
 set -e
 BASE=/home/l/dsv4_flash_pd
 MODEL_PATH=/home/weights/DeepSeek-V4-Flash-0731-w8a8
@@ -68,7 +68,7 @@ exec python3 -m sglang.launch_server --model-path ""$MODEL_PATH"" \
  --cuda-graph-bs-decode 1 2 4 7 --speculative-algorithm DSPARK \
  --speculative-draft-model-path ""$MODEL_PATH"" --speculative-draft-model-quantization modelslim \
  --speculative-draft-attention-backend ascend --speculative-num-draft-tokens 6 \
- --enable-metrics --enable-cache-report  --swa-full-tokens-ratio 0.05 --cuda-graph-bs-decode 1 2 3 4 6 7 8 10 --mem-fraction-static 0.71 --json-model-override-args '{""use_index_cache"":true,""index_topk_freq"":2}' --tokenizer-worker-num 16 --speculative-dspark-block-size 5 --speculative-num-draft-tokens 6 ""$@"""
+ --enable-metrics --enable-cache-report  --swa-full-tokens-ratio 0.05 --cuda-graph-bs-decode 1 2 3 4 6 7 8 10 --mem-fraction-static 0.71 --json-model-override-args '{""use_index_cache"":true,""index_topk_freq"":2}' --tokenizer-worker-num 16 --speculative-dspark-block-size 5 --speculative-num-draft-tokens 6 ""$@""
 
 ```
 ## 压测命令
