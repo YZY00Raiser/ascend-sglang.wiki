@@ -197,3 +197,73 @@ done
 ```
 https://github.com/vstone-w/sglang/issues/9#issuecomment-6056100110
 ```
+
+## L2 cache v1
+
+```
+unset http_proxy
+unset https_proxy
+unset HTTP_PROXY
+unset HTTPS_PROXY
+
+# export WP=/mnt/share/DeepSeek-V4-Flash-0731
+export WP=/mnt/weight/DeepSeek-V4-Pro-DSpark
+
+export PYTHONPATH=/mnt/share/w00889861/sglang/python:$PYTHONPATH
+export SGLANG_TORCH_PROFILER_DIR=/home/w00889861/sglang_dsv4/prof
+
+python3 -m sglang.benchmark.serving \
+  --backend sglang \
+  --host 141.61.45.113 \
+  --port 6677 \
+  --dataset-name generated-shared-prefix \
+  --backend sglang \
+  --gsp-num-groups 3 \
+  --gsp-prompts-per-group 8 \
+  --gsp-system-prompt-len 117965 \
+  --gsp-question-len 13107 \
+  --gsp-output-len 1024 \
+  --max-concurrency 8 \
+  --random-range-ratio 1 \
+  --seed 100 \
+  --model $WP \
+  --tokenizer $WP \
+  --cache-report \
+  --warmup-requests 8 \
+  --cache-report \
+  # --request-rate 3.0 \
+  # --profile \
+  # --pd-separated --profile-decode-url http://80.5.17.40:30000 \
+  # --profile-num-steps 15
+```
+
+## L2 cache v2
+```
+unset http_proxy
+unset https_proxy
+unset HTTP_PROXY
+unset HTTPS_PROXY
+
+MODEL_PATH="${MODEL_PATH:-/home/weights/DeepSeek-V4-Pro-0813-w4a8}"
+python3 -m sglang.benchmark.serving \
+  --host 0.0.0.0 \
+  --port 6699 \
+  --backend sglang \
+  --dataset-name generated-shared-prefix \
+  --backend sglang \
+  --gsp-num-groups 3 \
+  --gsp-prompts-per-group 32 \
+  --gsp-system-prompt-len 28800 \
+  --gsp-question-len 3200 \
+  --gsp-output-len 1024 \
+  --max-concurrency 32 \
+  --random-range-ratio 1 \
+  --seed 100 \
+  --model $MODEL_PATH \
+  --tokenizer $MODEL_PATH \
+  --warmup-requests 16 \
+  --cache-report \
+  --dataset-path /home/y30082119/dataset/ShareGPT_V3_unfiltered_cleaned_split.json \
+
+```
+
