@@ -209,9 +209,6 @@ unset HTTPS_PROXY
 # export WP=/mnt/share/DeepSeek-V4-Flash-0731
 export WP=/mnt/weight/DeepSeek-V4-Pro-DSpark
 
-export PYTHONPATH=/mnt/share/w00889861/sglang/python:$PYTHONPATH
-export SGLANG_TORCH_PROFILER_DIR=/home/w00889861/sglang_dsv4/prof
-
 python3 -m sglang.benchmark.serving \
   --backend sglang \
   --host 141.61.45.113 \
@@ -263,7 +260,7 @@ python3 -m sglang.benchmark.serving \
   --tokenizer $MODEL_PATH \
   --warmup-requests 16 \
   --cache-report \
-  --dataset-path /home/y30082119/dataset/ShareGPT_V3_unfiltered_cleaned_split.json \
+  --dataset-path /home/y/dataset/ShareGPT_V3_unfiltered_cleaned_split.json \
 
 ```
 
