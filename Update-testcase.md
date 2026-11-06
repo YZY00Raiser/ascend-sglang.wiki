@@ -1,17 +1,18 @@
 ```
-
-import glob
+import base64
+import io
 import os
-import pickle
 import tempfile
 import time
 import unittest
 
 import requests
+from PIL import Image
 
-from sglang.srt.environ import envs
 from sglang.srt.utils import kill_process_tree
-from sglang.test.ascend.test_ascend_utils import QWEN3_0_6B_WEIGHTS_PATH
+from sglang.test.ascend.test_ascend_utils import (
+    QWEN2_5_VL_3B_INSTRUCT_WEIGHTS_PATH,
+)
 from sglang.test.ci.ci_register import register_npu_ci
 from sglang.test.test_utils import (
     DEFAULT_TIMEOUT_FOR_SERVER_LAUNCH,
@@ -20,120 +21,344 @@ from sglang.test.test_utils import (
     popen_launch_server,
 )
 
-register_npu_ci(est_time=40, suite="full-1-npu-a3-Verify", nightly=True)
+register_npu_ci(est_time=900, suite="full-1-npu-a3", nightly=True)
 
 
-class TestNPUCrashDump(CustomTestCase):
-    """Testcase: Verify crash dump generation when the server crashes and validates that crash dump files are created and contain expected request data.
+def _white_jpeg_base64(size: int = 256) -> str:
+    """Return a solid white JPEG as base64.
+
+    The image must be comfortably above the Qwen2.5-VL min_pixels (56x56).
+    With a tiny 8x8 JPEG the processor upscales it and the 3B model answers
+    "Blue" even though every pixel is white (verified with Transformers on
+    CPU as well), which makes the color assertions below flaky.
+    """
+    buf = io.BytesIO()
+    Image.new("RGB", (size, size), "white").save(buf, format="JPEG", quality=95)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+_WHITE_JPEG_BASE64 = _white_jpeg_base64()
+
+
+class TestMmProcessorIoWorkerNum(CustomTestCase):
+    """Testcase: Verify --mm-processor-worker-num and --mm-io-worker-num parameters.
 
     [Test Category] Parameter
-    [Test Target] --crash-dump-folder
+    [Test Target] --mm-processor-worker-num, --mm-io-worker-num
     """
 
-    # The server is crashed on purpose by SGLANG_TEST_CRASH_AFTER_STREAM_OUTPUTS.
-    # Opt out of CustomTestCase's fail-fast watcher and retry: the watcher aborts
-    # the whole runner on the expected non-zero exit (rc=-9), and a retry would
-    # reuse the already-dead server.
-    expect_server_exit = True
-
-    crash_dump_folder = None
-    MAX_NEW_TOKENS = 4
-    NUM_REQUESTS_BEFORE_CRASH = 5
+    model = QWEN2_5_VL_3B_INSTRUCT_WEIGHTS_PATH
+    base_url = DEFAULT_URL_FOR_TEST
 
     @classmethod
     def setUpClass(cls):
-        cls.crash_dump_folder = tempfile.mkdtemp(prefix="crash_dump_test_")
+        cls.stderr_lines = []
 
-        with envs.SGLANG_TEST_CRASH_AFTER_STREAM_OUTPUTS.override(
-            cls.NUM_REQUESTS_BEFORE_CRASH * cls.MAX_NEW_TOKENS + 10
-        ):
-            cls.process = popen_launch_server(
-                QWEN3_0_6B_WEIGHTS_PATH,
-                DEFAULT_URL_FOR_TEST,
-                timeout=DEFAULT_TIMEOUT_FOR_SERVER_LAUNCH,
-                other_args=[
-                    "--crash-dump-folder",
-                    cls.crash_dump_folder,
-                    "--skip-server-warmup",
-                ],
-            )
+    def setUp(self):
+        self.process = None
+        self._stderr_file = None
+        self._stderr_fh = None
 
-    @classmethod
-    def tearDownClass(cls):
-        kill_process_tree(cls.process.pid)
+    def tearDown(self):
+        # Always kill the server here: a test that fails before its explicit
+        # _stop_server() call would otherwise leak the process and keep the
+        # shared port busy for every following test.
+        self._stop_server()
+        self._cleanup_stderr()
 
-    def test_crash_dump_generated(self):
-        """Test that crash dump file is generated after server crash."""
-        # Send multiple requests to trigger the crash
-        for i in range(self.NUM_REQUESTS_BEFORE_CRASH * 2):
+    def _cleanup_stderr(self):
+        """Close stderr file handle and unlink the temp file."""
+        if self._stderr_fh is not None:
             try:
-                response = requests.post(
-                    DEFAULT_URL_FOR_TEST + "/generate",
-                    json={
-                        "text": f"Hello, this is request {i}.",
-                        "sampling_params": {
-                            "max_new_tokens": self.MAX_NEW_TOKENS,
-                            "temperature": 0,
-                        },
-                    },
-                    timeout=30,
-                )
-            except requests.exceptions.RequestException:
-                # Connection error expected after crash
+                self._stderr_fh.close()
+            except OSError:
                 pass
+            self._stderr_fh = None
+        if self._stderr_file is not None:
+            try:
+                os.unlink(self._stderr_file)
+            except OSError:
+                pass
+            self._stderr_file = None
 
-        # Wait for crash dump to be written
-        time.sleep(5)
+    def _launch_server(self, other_args, env=None):
+        """Launch server with stderr capture. Stores process in self.process."""
+        # Clean up any previous server resources
+        self._cleanup_stderr()
 
-        # Find the crash dump file
-        dump_pattern = os.path.join(self.crash_dump_folder, "*", "crash_dump_*.pkl")
-        dump_files = glob.glob(dump_pattern)
+        fd, self._stderr_file = tempfile.mkstemp(suffix=".txt", prefix="sglang_stderr_")
+        os.close(fd)
+        self._stderr_fh = open(self._stderr_file, "w")
 
-        # Check that a dump file was created
-        self.assertTrue(
-            len(dump_files) > 0,
-            f"No crash dump file found in {self.crash_dump_folder}. "
-            f"Pattern: {dump_pattern}",
+        self.process = popen_launch_server(
+            self.model,
+            self.base_url,
+            timeout=DEFAULT_TIMEOUT_FOR_SERVER_LAUNCH,
+            other_args=other_args,
+            env=env,
+            return_stdout_stderr=(None, self._stderr_fh),
         )
 
-        # Read the dump file and verify contents
-        dump_file = dump_files[0]
-        with open(dump_file, "rb") as f:
-            dump_data = pickle.load(f)
+        self.stderr_lines.clear()
 
-        # Verify the dump structure
-        self.assertIn("server_args", dump_data)
-        self.assertIn("requests", dump_data)
+    def _stop_server(self):
+        """Kill the server (if still running) and read the captured stderr.
 
-        # Check that there are more than 5 requests in the dump
-        requests_list = dump_data["requests"]
-        self.assertGreater(
-            len(requests_list),
-            self.NUM_REQUESTS_BEFORE_CRASH,
-            f"Expected more than {self.NUM_REQUESTS_BEFORE_CRASH} requests in dump, but got {len(requests_list)}",
+        Reading here (instead of from a reader thread started at launch time)
+        is deterministic: such a thread exits at the first EOF and misses the
+        whole log when the server has not written anything yet.
+        """
+        if not self.process:
+            return
+
+        time.sleep(2)  # Let logs flush
+        kill_process_tree(self.process.pid)
+        self.process = None
+
+        time.sleep(0.5)  # Let popen_launch_server drain the closed pipes
+        self.stderr_lines.clear()
+        if self._stderr_file is not None:
+            with open(self._stderr_file) as f:
+                self.stderr_lines.extend(f.readlines())
+
+    def _send_image_request(self):
+        """Send a base64 image chat request and return the response."""
+        return requests.post(
+            f"{self.base_url}/v1/chat/completions",
+            json={
+                "model": "default",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": f"data:image/jpeg;base64,{_WHITE_JPEG_BASE64}"
+                                },
+                            },
+                            {
+                                "type": "text",
+                                "text": "What color is this image? Answer in one word.",
+                            },
+                        ],
+                    }
+                ],
+                "max_tokens": 32,
+                "temperature": 0,
+            },
+            timeout=120,
         )
 
-        # Verify each request tuple has the expected structure (obj, out, created_time, finish_time)
-        for i, req_tuple in enumerate(requests_list):
-            self.assertIsInstance(
-                req_tuple,
-                tuple,
-                f"Request {i} should be a tuple, got {type(req_tuple)}",
-            )
-            self.assertGreaterEqual(
-                len(req_tuple),
-                4,
-                f"Request {i} tuple should have at least 4 elements",
-            )
+    # ========================= Test Cases =========================
+
+    def test_explicit_params_concurrency_logs(self):
+        """Case 1: Explicit params produce concurrency log lines + functional correctness."""
+        other_args = [
+            "--attention-backend",
+            "ascend",
+            "--device",
+            "npu",
+            "--trust-remote-code",
+            "--enable-multimodal",
+            "--mm-processor-worker-num",
+            "4",
+            "--mm-attention-backend",
+            "ascend_attn",
+            "--mm-io-worker-num",
+            "8",
+        ]
+        self._launch_server(other_args)
+
+        # Verify server is healthy
+        resp = requests.get(f"{self.base_url}/health_generate", timeout=10)
+        self.assertEqual(resp.status_code, 200)
+
+        # Send base64 image request
+        chat_resp = self._send_image_request()
+        self.assertEqual(chat_resp.status_code, 200)
+        content = chat_resp.json()["choices"][0]["message"]["content"]
+        self.assertIn(
+            "white",
+            content.lower(),
+            f"Expected response about a white image, got: '{content}'",
+        )
+
+        self._stop_server()
+
+        # Check log messages
+        stderr_text = "".join(self.stderr_lines)
+
+        # Processor concurrency log
+        self.assertRegex(
+            stderr_text,
+            r"Multimodal processor concurrency enabled with \d+ isolated worker threads \(explicit\)",
+            f"Expected processor concurrency log not found. Logs:\n{stderr_text[-2000:]}",
+        )
+
+        # IO worker log (only printed when > 4)
+        self.assertRegex(
+            stderr_text,
+            r"Multimodal data loading enabled with \d+ worker threads \(explicit\)",
+            f"Expected IO worker log not found. Logs:\n{stderr_text[-2000:]}",
+        )
+
+    def test_npu_auto_locks_processor_to_one(self):
+        """Case 2: NPU auto locks processor to 1, no concurrency log appears."""
+        other_args = [
+            "--attention-backend",
+            "ascend",
+            "--device",
+            "npu",
+            "--trust-remote-code",
+            "--enable-multimodal",
+        ]
+        self._launch_server(other_args)
+
+        # Verify server is healthy
+        resp = requests.get(f"{self.base_url}/health_generate", timeout=10)
+        self.assertEqual(resp.status_code, 200)
+
+        self._stop_server()
+
+        stderr_text = "".join(self.stderr_lines)
+
+        # Processor concurrency line should NOT appear (locked to 1)
+        self.assertNotRegex(
+            stderr_text,
+            r"Multimodal processor concurrency enabled",
+            f"NPU should lock processor to 1, but concurrency log found.\n{stderr_text[-2000:]}",
+        )
+
+        # IO worker log for qwen-vl default (16, >4) should appear
+        self.assertRegex(
+            stderr_text,
+            r"Multimodal data loading enabled with \d+ worker threads",
+            f"Expected IO worker log for qwen-vl default. Logs:\n{stderr_text[-2000:]}",
+        )
+
+    def test_disable_fast_image_processor_unlocks_concurrency(self):
+        """Case 3: --disable-fast-image-processor unlocks processor concurrency on NPU."""
+        other_args = [
+            "--attention-backend",
+            "ascend",
+            "--device",
+            "npu",
+            "--trust-remote-code",
+            "--enable-multimodal",
+            "--disable-fast-image-processor",
+        ]
+        self._launch_server(other_args)
+
+        # Verify server is healthy
+        resp = requests.get(f"{self.base_url}/health_generate", timeout=10)
+        self.assertEqual(resp.status_code, 200)
+
+        self._stop_server()
+
+        stderr_text = "".join(self.stderr_lines)
+
+        # Processor concurrency should now appear with "(auto)"
+        self.assertRegex(
+            stderr_text,
+            r"Multimodal processor concurrency enabled with \d+ isolated worker threads \(auto\)",
+            f"Expected processor concurrency (auto) after disable-fast-image-processor. Logs:\n{stderr_text[-2000:]}",
+        )
+
+    def test_functional_correctness_with_multiple_workers(self):
+        """Case 5: worker=1 and worker=4 produce identical greedy output."""
+        # Launch with worker=1 first
+        other_args_1 = [
+            "--attention-backend",
+            "ascend",
+            "--device",
+            "npu",
+            "--trust-remote-code",
+            "--enable-multimodal",
+            "--disable-fast-image-processor",
+            "--mm-processor-worker-num",
+            "1",
+            "--mm-io-worker-num",
+            "8",
+        ]
+        self._launch_server(other_args_1)
+
+        # Verify healthy and send request
+        requests.get(f"{self.base_url}/health_generate", timeout=10)
+        resp_1 = self._send_image_request()
+        self.assertEqual(resp_1.status_code, 200)
+        output_1 = resp_1.json()["choices"][0]["message"]["content"]
+        self._stop_server()
+
+        # Launch with worker=4
+        other_args_4 = [
+            "--attention-backend",
+            "ascend",
+            "--device",
+            "npu",
+            "--trust-remote-code",
+            "--enable-multimodal",
+            "--disable-fast-image-processor",
+            "--mm-processor-worker-num",
+            "4",
+            "--mm-io-worker-num",
+            "8",
+        ]
+        self._launch_server(other_args_4)
+
+        requests.get(f"{self.base_url}/health_generate", timeout=10)
+        resp_4 = self._send_image_request()
+        self.assertEqual(resp_4.status_code, 200)
+        output_4 = resp_4.json()["choices"][0]["message"]["content"]
+        self._stop_server()
+
+        # Assert identical greedy output
+        self.assertEqual(
+            output_1,
+            output_4,
+            f"Worker=1 output '{output_1}' != Worker=4 output '{output_4}'",
+        )
+
+        # Verify content is correct (white image)
+        self.assertIn(
+            "white",
+            output_1.lower(),
+            f"Expected response about a white image, got: '{output_1}'",
+        )
+
+    def test_env_io_workers_suppressed_by_explicit_param(self):
+        """Case 4: SGLANG_IO_WORKERS env var is suppressed when --mm-io-worker-num is explicit."""
+        # Incremental env only; popen_launch_server merges it on top of os.environ
+        env = {"SGLANG_IO_WORKERS": "8"}
+
+        other_args = [
+            "--attention-backend",
+            "ascend",
+            "--device",
+            "npu",
+            "--trust-remote-code",
+            "--enable-multimodal",
+            "--mm-io-worker-num",
+            "16",
+        ]
+        self._launch_server(other_args, env=env)
+
+        # Verify server is healthy
+        resp = requests.get(f"{self.base_url}/health_generate", timeout=10)
+        self.assertEqual(resp.status_code, 200)
+
+        self._stop_server()
+
+        stderr_text = "".join(self.stderr_lines)
+
+        # IO log should show "(explicit)" not "(environment)"
+        self.assertRegex(
+            stderr_text,
+            r"Multimodal data loading enabled with 16 worker threads \(explicit\)",
+            f"Expected IO worker log with '(explicit)' despite SGLANG_IO_WORKERS=8. Logs:\n{stderr_text[-2000:]}",
+        )
 
 
 if __name__ == "__main__":
     unittest.main()
-
-
-
-
-
-
-
 ```
