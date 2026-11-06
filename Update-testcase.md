@@ -1,3 +1,4 @@
+```
 import logging
 import unittest
 
@@ -88,3 +89,4 @@ class TestAbortOnPriority(CustomTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+```
