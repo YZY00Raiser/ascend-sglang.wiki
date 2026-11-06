@@ -1,362 +1,272 @@
 ```
-import base64
-import io
 import os
+import re
+import subprocess
 import tempfile
-import time
 import unittest
 
-import requests
-from PIL import Image
-
+from sglang.bench_serving import run_benchmark
 from sglang.srt.utils import kill_process_tree
 from sglang.test.ascend.test_ascend_utils import (
-    QWEN2_5_VL_3B_INSTRUCT_WEIGHTS_PATH,
+    QWEN2_5_7B_INSTRUCT_WEIGHTS_PATH,
 )
 from sglang.test.ci.ci_register import register_npu_ci
 from sglang.test.test_utils import (
     DEFAULT_TIMEOUT_FOR_SERVER_LAUNCH,
     DEFAULT_URL_FOR_TEST,
     CustomTestCase,
-    popen_launch_server,
+    get_benchmark_args,
 )
+from sglang.utils import wait_for_http_ready
 
-register_npu_ci(est_time=900, suite="full-1-npu-a3", nightly=True)
+register_npu_ci(est_time=600, suite="full-1-npu-a3", nightly=True)
+
+MODEL = QWEN2_5_7B_INSTRUCT_WEIGHTS_PATH
+_LAUNCH_TIMEOUT = DEFAULT_TIMEOUT_FOR_SERVER_LAUNCH
+
+_DECODE_RE = re.compile(r"Capture target decode.*end.*bs=\[([^\]]+)\]")
+_PREFILL_RE = re.compile(r"Capture target prefill.*begin.*num_tokens=\[([^\]]+)\]")
 
 
-def _white_jpeg_base64(size: int = 256) -> str:
-    """Return a solid white JPEG as base64.
+def _read_log(path):
+    """Read log file content"""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
 
-    The image must be comfortably above the Qwen2.5-VL min_pixels (56x56).
-    With a tiny 8x8 JPEG the processor upscales it and the 3B model answers
-    "Blue" even though every pixel is white (verified with Transformers on
-    CPU as well), which makes the color assertions below flaky.
+
+def _parse_cg_capture(log_text: str):
+    """Parse (decode batch size list, prefill batch size list) from CG capture logs
+
+    Distinguish log lines via ``target decode`` / ``target prefill`` markers.
     """
-    buf = io.BytesIO()
-    Image.new("RGB", (size, size), "white").save(buf, format="JPEG", quality=95)
-    return base64.b64encode(buf.getvalue()).decode()
+    decode_bs = None
+    prefill_bs = None
+    for line in log_text.splitlines():
+        if m := _DECODE_RE.search(line):
+            decode_bs = [int(x.strip()) for x in m.group(1).split(",")]
+            print(f"[CG parse] decode  | {line.strip()}")
+        if m := _PREFILL_RE.search(line):
+            prefill_bs = [int(x.strip()) for x in m.group(1).split(",")]
+            print(f"[CG parse] prefill | {line.strip()}")
+    if decode_bs is None and prefill_bs is None:
+        print("[CG parse] WARNING: No CG start log entry matched")
+    return decode_bs, prefill_bs
 
 
-_WHITE_JPEG_BASE64 = _white_jpeg_base64()
+def _run_bench(base_url):
+    """Run benchmark workload"""
+    bench_args = get_benchmark_args(
+        base_url=base_url,
+        backend="sglang",
+        dataset_name="random",
+        tokenizer=MODEL,
+        num_prompts=10,
+        random_input_len=256,
+        random_output_len=32,
+        request_rate=float("inf"),
+    )
+    bench_args.warmup_requests = 0
+    return run_benchmark(bench_args)
 
 
-class TestMmProcessorIoWorkerNum(CustomTestCase):
-    """Testcase: Verify --mm-processor-worker-num and --mm-io-worker-num parameters.
+def _launch_server(*, extra_args=None):
+    """Launch server, redirect stderr to temporary log file
 
-    [Test Category] Parameter
-    [Test Target] --mm-processor-worker-num, --mm-io-worker-num
+    Returns (process handle, temp log file path)
+    """
+    url = DEFAULT_URL_FOR_TEST
+    _, host, port = url.split(":")
+    host = host[2:]
+    err_fd, err_path = tempfile.mkstemp(suffix=".log", prefix="cg_bs_")
+    os.close(err_fd)
+
+    cmd = [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        MODEL,
+        "--host",
+        host,
+        "--port",
+        port,
+        "--trust-remote-code",
+        "--attention-backend",
+        "ascend",
+        "--mem-fraction-static",
+        "0.8",
+        "--tp",
+        "1",
+        *(extra_args or []),
+    ]
+    with open(err_path, "w") as err_file:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=err_file,
+            text=True,
+        )
+    wait_for_http_ready(url + "/health", timeout=_LAUNCH_TIMEOUT, process=proc)
+    return proc, err_path
+
+
+class TestCudaGraphBs(CustomTestCase):
+    """Test case: Verify CUDA Graph batch size parameters for each phase in non-PD mode
+
+    [Test Category] Parameter Test
+    [Test Target] --cuda-graph-max-bs-decode; --cuda-graph-bs-decode;
+                  --cuda-graph-max-bs-prefill; --cuda-graph-bs-prefill
     """
 
-    model = QWEN2_5_VL_3B_INSTRUCT_WEIGHTS_PATH
-    base_url = DEFAULT_URL_FOR_TEST
-
-    @classmethod
-    def setUpClass(cls):
-        cls.stderr_lines = []
-
-    def setUp(self):
-        self.process = None
-        self._stderr_file = None
-        self._stderr_fh = None
-
-    def tearDown(self):
-        # Always kill the server here: a test that fails before its explicit
-        # _stop_server() call would otherwise leak the process and keep the
-        # shared port busy for every following test.
-        self._stop_server()
-        self._cleanup_stderr()
-
-    def _cleanup_stderr(self):
-        """Close stderr file handle and unlink the temp file."""
-        if self._stderr_fh is not None:
+    # ---- Only set max batch size, auto-generate batch sizes for both phases ----
+    def test_max_bs_auto_generates_bs(self):
+        proc, err_path = _launch_server(
+            extra_args=[
+                "--cuda-graph-max-bs-decode",
+                "8",
+                "--cuda-graph-backend-prefill",
+                "breakable",
+                "--cuda-graph-max-bs-prefill",
+                "256",
+            ],
+        )
+        try:
+            log_text = _read_log(err_path)
+        finally:
+            kill_process_tree(proc.pid)
             try:
-                self._stderr_fh.close()
+                os.remove(err_path)
             except OSError:
                 pass
-            self._stderr_fh = None
-        if self._stderr_file is not None:
+
+        decode_bs, prefill_bs = _parse_cg_capture(log_text)
+        self.assertIsNotNone(
+            decode_bs, "Log should contain decode phase CG capture info"
+        )
+        self.assertEqual(max(decode_bs), 8)
+        self.assertTrue(all(b <= 8 for b in decode_bs))
+
+        self.assertIsNotNone(
+            prefill_bs, "Log should contain prefill phase CG capture info"
+        )
+        self.assertEqual(max(prefill_bs), 256)
+        self.assertTrue(all(b <= 256 for b in prefill_bs))
+
+    # ---- Explicitly specify batch size lists for both phases ----
+    def test_explicit_bs_used_exactly(self):
+        proc, err_path = _launch_server(
+            extra_args=[
+                "--cuda-graph-bs-decode",
+                "1",
+                "2",
+                "4",
+                "8",
+                "--cuda-graph-backend-prefill",
+                "breakable",
+                "--cuda-graph-bs-prefill",
+                "64",
+                "128",
+                "256",
+            ],
+        )
+        try:
+            log_text = _read_log(err_path)
+        finally:
+            kill_process_tree(proc.pid)
             try:
-                os.unlink(self._stderr_file)
+                os.remove(err_path)
             except OSError:
                 pass
-            self._stderr_file = None
 
-    def _launch_server(self, other_args, env=None):
-        """Launch server with stderr capture. Stores process in self.process."""
-        # Clean up any previous server resources
-        self._cleanup_stderr()
+        decode_bs, prefill_bs = _parse_cg_capture(log_text)
+        self.assertEqual(decode_bs, [1, 2, 4, 8])
+        self.assertEqual(prefill_bs, [64, 128, 256])
 
-        fd, self._stderr_file = tempfile.mkstemp(suffix=".txt", prefix="sglang_stderr_")
-        os.close(fd)
-        self._stderr_fh = open(self._stderr_file, "w")
-
-        self.process = popen_launch_server(
-            self.model,
-            self.base_url,
-            timeout=DEFAULT_TIMEOUT_FOR_SERVER_LAUNCH,
-            other_args=other_args,
-            env=env,
-            return_stdout_stderr=(None, self._stderr_fh),
+    # ---- Decode only: Explicit batch size overrides max batch size argument ----
+    def test_decode_max_bs_overwritten_when_bs_set(self):
+        proc, err_path = _launch_server(
+            extra_args=[
+                "--cuda-graph-max-bs-decode",
+                "4",
+                "--cuda-graph-bs-decode",
+                "1",
+                "2",
+                "8",
+            ],
         )
+        try:
+            log_text = _read_log(err_path)
+        finally:
+            kill_process_tree(proc.pid)
+            try:
+                os.remove(err_path)
+            except OSError:
+                pass
 
-        self.stderr_lines.clear()
-
-    def _stop_server(self):
-        """Kill the server (if still running) and read the captured stderr.
-
-        Reading here (instead of from a reader thread started at launch time)
-        is deterministic: such a thread exits at the first EOF and misses the
-        whole log when the server has not written anything yet.
-        """
-        if not self.process:
-            return
-
-        time.sleep(2)  # Let logs flush
-        kill_process_tree(self.process.pid)
-        self.process = None
-
-        time.sleep(0.5)  # Let popen_launch_server drain the closed pipes
-        self.stderr_lines.clear()
-        if self._stderr_file is not None:
-            with open(self._stderr_file) as f:
-                self.stderr_lines.extend(f.readlines())
-
-    def _send_image_request(self):
-        """Send a base64 image chat request and return the response."""
-        return requests.post(
-            f"{self.base_url}/v1/chat/completions",
-            json={
-                "model": "default",
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": f"data:image/jpeg;base64,{_WHITE_JPEG_BASE64}"
-                                },
-                            },
-                            {
-                                "type": "text",
-                                "text": "What color is this image? Answer in one word.",
-                            },
-                        ],
-                    }
-                ],
-                "max_tokens": 32,
-                "temperature": 0,
-            },
-            timeout=120,
-        )
-
-    # ========================= Test Cases =========================
-
-    def test_explicit_params_concurrency_logs(self):
-        """Case 1: Explicit params produce concurrency log lines + functional correctness."""
-        other_args = [
-            "--attention-backend",
-            "ascend",
-            "--device",
-            "npu",
-            "--trust-remote-code",
-            "--enable-multimodal",
-            "--mm-processor-worker-num",
-            "4",
-            "--mm-attention-backend",
-            "ascend_attn",
-            "--mm-io-worker-num",
-            "8",
-        ]
-        self._launch_server(other_args)
-
-        # Verify server is healthy
-        resp = requests.get(f"{self.base_url}/health_generate", timeout=10)
-        self.assertEqual(resp.status_code, 200)
-
-        # Send base64 image request
-        chat_resp = self._send_image_request()
-        self.assertEqual(chat_resp.status_code, 200)
-        content = chat_resp.json()["choices"][0]["message"]["content"]
-        self.assertIn(
-            "white",
-            content.lower(),
-            f"Expected response about a white image, got: '{content}'",
-        )
-
-        self._stop_server()
-
-        # Check log messages
-        stderr_text = "".join(self.stderr_lines)
-
-        # Processor concurrency log
-        self.assertRegex(
-            stderr_text,
-            r"Multimodal processor concurrency enabled with \d+ isolated worker threads \(explicit\)",
-            f"Expected processor concurrency log not found. Logs:\n{stderr_text[-2000:]}",
-        )
-
-        # IO worker log (only printed when > 4)
-        self.assertRegex(
-            stderr_text,
-            r"Multimodal data loading enabled with \d+ worker threads \(explicit\)",
-            f"Expected IO worker log not found. Logs:\n{stderr_text[-2000:]}",
-        )
-
-    def test_npu_auto_locks_processor_to_one(self):
-        """Case 2: NPU auto locks processor to 1, no concurrency log appears."""
-        other_args = [
-            "--attention-backend",
-            "ascend",
-            "--device",
-            "npu",
-            "--trust-remote-code",
-            "--enable-multimodal",
-        ]
-        self._launch_server(other_args)
-
-        # Verify server is healthy
-        resp = requests.get(f"{self.base_url}/health_generate", timeout=10)
-        self.assertEqual(resp.status_code, 200)
-
-        self._stop_server()
-
-        stderr_text = "".join(self.stderr_lines)
-
-        # Processor concurrency line should NOT appear (locked to 1)
-        self.assertNotRegex(
-            stderr_text,
-            r"Multimodal processor concurrency enabled",
-            f"NPU should lock processor to 1, but concurrency log found.\n{stderr_text[-2000:]}",
-        )
-
-        # IO worker log for qwen-vl default (16, >4) should appear
-        self.assertRegex(
-            stderr_text,
-            r"Multimodal data loading enabled with \d+ worker threads",
-            f"Expected IO worker log for qwen-vl default. Logs:\n{stderr_text[-2000:]}",
-        )
-
-    def test_disable_fast_image_processor_unlocks_concurrency(self):
-        """Case 3: --disable-fast-image-processor unlocks processor concurrency on NPU."""
-        other_args = [
-            "--attention-backend",
-            "ascend",
-            "--device",
-            "npu",
-            "--trust-remote-code",
-            "--enable-multimodal",
-            "--disable-fast-image-processor",
-        ]
-        self._launch_server(other_args)
-
-        # Verify server is healthy
-        resp = requests.get(f"{self.base_url}/health_generate", timeout=10)
-        self.assertEqual(resp.status_code, 200)
-
-        self._stop_server()
-
-        stderr_text = "".join(self.stderr_lines)
-
-        # Processor concurrency should now appear with "(auto)"
-        self.assertRegex(
-            stderr_text,
-            r"Multimodal processor concurrency enabled with \d+ isolated worker threads \(auto\)",
-            f"Expected processor concurrency (auto) after disable-fast-image-processor. Logs:\n{stderr_text[-2000:]}",
-        )
-
-    def test_functional_correctness_with_multiple_workers(self):
-        """Case 5: worker=1 and worker=4 produce identical greedy output."""
-        # Launch with worker=1 first
-        other_args_1 = [
-            "--attention-backend",
-            "ascend",
-            "--device",
-            "npu",
-            "--trust-remote-code",
-            "--enable-multimodal",
-            "--disable-fast-image-processor",
-            "--mm-processor-worker-num",
-            "1",
-            "--mm-io-worker-num",
-            "8",
-        ]
-        self._launch_server(other_args_1)
-
-        # Verify healthy and send request
-        requests.get(f"{self.base_url}/health_generate", timeout=10)
-        resp_1 = self._send_image_request()
-        self.assertEqual(resp_1.status_code, 200)
-        output_1 = resp_1.json()["choices"][0]["message"]["content"]
-        self._stop_server()
-
-        # Launch with worker=4
-        other_args_4 = [
-            "--attention-backend",
-            "ascend",
-            "--device",
-            "npu",
-            "--trust-remote-code",
-            "--enable-multimodal",
-            "--disable-fast-image-processor",
-            "--mm-processor-worker-num",
-            "4",
-            "--mm-io-worker-num",
-            "8",
-        ]
-        self._launch_server(other_args_4)
-
-        requests.get(f"{self.base_url}/health_generate", timeout=10)
-        resp_4 = self._send_image_request()
-        self.assertEqual(resp_4.status_code, 200)
-        output_4 = resp_4.json()["choices"][0]["message"]["content"]
-        self._stop_server()
-
-        # Assert identical greedy output
+        decode_bs, _ = _parse_cg_capture(log_text)
+        self.assertEqual(decode_bs, [1, 2, 8])
         self.assertEqual(
-            output_1,
-            output_4,
-            f"Worker=1 output '{output_1}' != Worker=4 output '{output_4}'",
+            max(decode_bs), 8, "Max batch size shall be overridden to 8 instead of 4"
         )
 
-        # Verify content is correct (white image)
-        self.assertIn(
-            "white",
-            output_1.lower(),
-            f"Expected response about a white image, got: '{output_1}'",
+    # ---- Decode only: Sequential batch sizes generated when padding disabled ----
+    def test_decode_disable_padding_sequential_bs(self):
+        proc, err_path = _launch_server(
+            extra_args=[
+                "--cuda-graph-max-bs-decode",
+                "8",
+                "--disable-cuda-graph-padding",
+            ],
         )
+        try:
+            log_text = _read_log(err_path)
+        finally:
+            kill_process_tree(proc.pid)
+            try:
+                os.remove(err_path)
+            except OSError:
+                pass
 
-    def test_env_io_workers_suppressed_by_explicit_param(self):
-        """Case 4: SGLANG_IO_WORKERS env var is suppressed when --mm-io-worker-num is explicit."""
-        # Incremental env only; popen_launch_server merges it on top of os.environ
-        env = {"SGLANG_IO_WORKERS": "8"}
+        decode_bs, _ = _parse_cg_capture(log_text)
+        self.assertEqual(decode_bs, list(range(1, 9)))
 
-        other_args = [
-            "--attention-backend",
-            "ascend",
-            "--device",
-            "npu",
-            "--trust-remote-code",
-            "--enable-multimodal",
-            "--mm-io-worker-num",
-            "16",
-        ]
-        self._launch_server(other_args, env=env)
-
-        # Verify server is healthy
-        resp = requests.get(f"{self.base_url}/health_generate", timeout=10)
-        self.assertEqual(resp.status_code, 200)
-
-        self._stop_server()
-
-        stderr_text = "".join(self.stderr_lines)
-
-        # IO log should show "(explicit)" not "(environment)"
-        self.assertRegex(
-            stderr_text,
-            r"Multimodal data loading enabled with 16 worker threads \(explicit\)",
-            f"Expected IO worker log with '(explicit)' despite SGLANG_IO_WORKERS=8. Logs:\n{stderr_text[-2000:]}",
+    # ---- TTFT performance comparison under different max batch size settings ----
+    def test_max_bs_ttft_comparison(self):
+        proc1, err1 = _launch_server(
+            extra_args=["--cuda-graph-max-bs-decode", "1"],
         )
+        try:
+            r1 = _run_bench(DEFAULT_URL_FOR_TEST)
+            self.assertEqual(r1["completed"], 10)
+        finally:
+            kill_process_tree(proc1.pid)
+            try:
+                os.remove(err1)
+            except OSError:
+                pass
+
+        proc8, err8 = _launch_server(
+            extra_args=["--cuda-graph-max-bs-decode", "8"],
+        )
+        try:
+            r8 = _run_bench(DEFAULT_URL_FOR_TEST)
+            self.assertEqual(r8["completed"], 10)
+        finally:
+            kill_process_tree(proc8.pid)
+            try:
+                os.remove(err8)
+            except OSError:
+                pass
+
+        t1, t8 = r1["mean_ttft_ms"], r8["mean_ttft_ms"]
+        p1, p8 = r1["p99_ttft_ms"], r8["p99_ttft_ms"]
+        print(
+            f"\n=== TTFT Comparison: max_bs=1 vs max_bs=8 ===\n"
+            f"  Mean TTFT: {t1:.1f} ms (max_bs=1) vs {t8:.1f} ms (max_bs=8)\n"
+            f"  P99  TTFT: {p1:.1f} ms (max_bs=1) vs {p8:.1f} ms (max_bs=8)"
+        )
+        # Larger max_bs enables request batching, reducing average TTFT.
+        self.assertGreater(t1, t8)
 
 
 if __name__ == "__main__":
