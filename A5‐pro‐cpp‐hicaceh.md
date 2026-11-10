@@ -22,7 +22,7 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 source /usr/local/memfabric_hybrid/set_env.sh
 
 # ===== Environment =====
-#export PYTHONPATH=/mnt/share/w00889861/sglang/python:$PYTHONPATH
+#export PYTHONPATH=/mnt/share/w/sglang/python:$PYTHONPATH
 
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export STREAMS_PER_DEVICE=32
@@ -271,7 +271,7 @@ evalscope eval \
     --eval-type openai_api \
     --generation-config '{"max_tokens":120000,"top_p":1,"temperature":1,"timeout":6000,"stream":true,"extra_body":{"chat_template_kwargs":{"thinking":true}}}' \
     --datasets gpqa_diamond \
-    --dataset-args '{"gpqa_diamond":{"local_path":"/mnt/share/y30082119/dataset/gpqa","subset_list":["gpqa_diamond"]}}' \
+    --dataset-args '{"gpqa_diamond":{"local_path":"/mnt/share/y/dataset/gpqa","subset_list":["gpqa_diamond"]}}' \
     --eval-batch-size 32 \
     --ignore-errors \
     --work-dir ./gpqa/ \
