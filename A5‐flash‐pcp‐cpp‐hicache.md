@@ -272,7 +272,7 @@ evalscope eval \
     --eval-type openai_api \
     --generation-config '{"max_tokens":120000,"top_p":1,"temperature":1,"timeout":6000,"stream":true,"extra_body":{"chat_template_kwargs":{"thinking":true}}}' \
     --datasets gpqa_diamond \
-    --dataset-args '{"gpqa_diamond":{"local_path":"/mnt/share/y30082119/dataset/gpqa","subset_list":["gpqa_diamond"]}}' \
+    --dataset-args '{"gpqa_diamond":{"local_path":"/mnt/share/y/dataset/gpqa","subset_list":["gpqa_diamond"]}}' \
     --eval-batch-size 32 \
     --ignore-errors \
     --work-dir ./gpqa/ \
