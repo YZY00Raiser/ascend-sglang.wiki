@@ -3,6 +3,7 @@
 - `static_epilogue_supported = False` → 不构造`DsparkVerifyEpilogue` → 不注册`capture_hook` ；
 - `fold_eligible` 要求 epilogue 非空 ，所以恒为 False；
 - 每步 verify forward 之后，accept 只能走 eager：`accept_and_finalize(folded_accept=False)` ，在 host 上逐个 op 比较 logits/candidates、算 commit_lens，然后提交 KV → 每步多一批小 kernel，还要回读结果。
+
 改后：
 
 - `static_epilogue_supported = True` → epilogue 构造并挂`capture_hook` → 图捕获时把`_static_epilogue` /`run_static` （accept + bonus + seq_lens + 可折叠时的 KV/hidden commit）一起录进 verify 图；
