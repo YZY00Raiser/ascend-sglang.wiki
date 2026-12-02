@@ -414,11 +414,11 @@ while true; do
         --backend sglang \
         --dataset-name generated-shared-prefix \
         --gsp-num-groups 1 \
-        --gsp-prompts-per-group 128 \
+        --gsp-prompts-per-group 64 \
         --gsp-system-prompt-len 117965\
         --gsp-question-len 13107 \
         --gsp-output-len 1024 \
-        --max-concurrency 16 \
+        --max-concurrency 8 \
         --random-range-ratio 1 \
         --seed 1 \
         --model "$MODEL_PATH" \
