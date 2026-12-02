@@ -30,7 +30,7 @@ LOCAL_HOST2=$(hostname -I | awk -F ' ' '{print $2}')
 echo "LOCAL_HOST1=${LOCAL_HOST1} LOCAL_HOST2=${LOCAL_HOST2}"
 
 # Common environment variables
-#export PYTHONPATH=/home/c00931237/glm_5_3_flash/glmx/python:$PYTHONPATH
+#export PYTHONPATH=/home/c/glm_5_3_flash/glmx/python:$PYTHONPATH
 
 export SGLANG_ENABLE_OVERLAP_PLAN_STREAM=1
 export SGLANG_OPT_USE_TILELANG_MHC_PRE=False
@@ -48,7 +48,7 @@ MOONCAKE_PACKAGE_DIR="$(python3 -c 'import pathlib,mooncake; print(pathlib.Path(
 MEMFABRIC_PACKAGE_DIR="$(python3 -c 'import pathlib,memfabric_hybrid; print(pathlib.Path(memfabric_hybrid.__file__).parent)' | tail -1)"
 export LD_LIBRARY_PATH="$MEMFABRIC_PACKAGE_DIR/lib:$MOONCAKE_PACKAGE_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export MC_USE_TENT=1
-export MC_TENT_CONF="/home/y30082119/glm5.3-flash-long-test/memfabric_tent.json"
+export MC_TENT_CONF="/home/y/glm5.3-flash-long-test/memfabric_tent.json"
 export MF_PROTOCOL=device_sdma
 export MF_TRANSFER_TIMEOUT=10000
 export ENABLE_ASCEND_TRANSFER_WITH_MOONCAKE=true
@@ -298,7 +298,7 @@ while true; do
         --tokenizer "$MODEL_PATH" \
         --warmup-requests 16 \
         --cache-report \
-        --dataset-path /home/y30082119/dataset/ShareGPT_V3_unfiltered_cleaned_split.json \
+        --dataset-path /home/y/dataset/ShareGPT_V3_unfiltered_cleaned_split.json \
         2>&1 | while IFS= read -r line; do
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] ${line}" | tee -a "${LOG_FILE}"
         done
@@ -321,7 +321,7 @@ while true; do
         --warmup-requests 16 \
 	--max-concurrency 16 \
         --cache-report \
-        --dataset-path /home/y30082119/dataset/ShareGPT_V3_unfiltered_cleaned_split.json \
+        --dataset-path /home/y/dataset/ShareGPT_V3_unfiltered_cleaned_split.json \
         2>&1 | while IFS= read -r line; do
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] ${line}" | tee -a "${LOG_FILE}"
         done
