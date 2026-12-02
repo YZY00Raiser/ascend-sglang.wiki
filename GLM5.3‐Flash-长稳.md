@@ -333,7 +333,7 @@ while true; do
         --eval-type openai_api \
         --generation-config '{"max_tokens":120000,"top_p":1,"temperature":1,"timeout":6000,"stream":true,"extra_body":{"chat_template_kwargs":{"thinking":true}}}' \
         --datasets gpqa_diamond \
-        --dataset-args '{"gpqa_diamond":{"local_path":"/home/y30082119/dataset/gpqa","subset_list":["gpqa_diamond"]}}' \
+        --dataset-args '{"gpqa_diamond":{"local_path":"/home/y/dataset/gpqa","subset_list":["gpqa_diamond"]}}' \
         --eval-batch-size 16 \
         --ignore-errors \
         --work-dir ./gpqa/ \
