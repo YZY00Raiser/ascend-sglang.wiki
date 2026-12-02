@@ -178,6 +178,7 @@ else
     echo "ERROR: Local IP (${LOCAL_HOST1}/${LOCAL_HOST2}) does not match prefill (${PREFILL_IP}) or decode (${DECODE_IP})"
     exit 1
 fi
+```
 ## router
 ```
 # 取消代理设置
