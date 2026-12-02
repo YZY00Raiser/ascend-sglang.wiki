@@ -184,7 +184,7 @@ for i in "${!P_IPS[@]}"; do
       --device npu \
       --watchdog-timeout 9000 \
       --max-running-requests 16 \
-      --mem-fraction-static 0.90 \
+      --mem-fraction-static 0.85 \
       --kv-cache-dtype auto \
       --max-prefill-tokens 131072 \
       --chunked-prefill-size 8192 \
