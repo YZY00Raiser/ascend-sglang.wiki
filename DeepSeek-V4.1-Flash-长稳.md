@@ -146,7 +146,7 @@ for i in "${!P_IPS[@]}"; do
     # [Prefill Delay]
     #export SGLANG_SCHEDULER_DECREASE_PREFILL_IDLE=1
     #export SGLANG_PREFILL_DELAYER_MAX_DELAY_PASSES=200
-    #export LD_LIBRARY_PATH="/mnt/share/w00889861/fuseep_decode/lib:$LD_LIBRARY_PATH"
+    #export LD_LIBRARY_PATH="/mnt/share/w/fuseep_decode/lib:$LD_LIBRARY_PATH"
 	export SGLANG_ENABLE_WAR_BARRIER=1
 	export SGLANG_FORCE_COARSE_WAR_BARRIER=1
     echo "========================================"
@@ -225,7 +225,7 @@ for i in "${!D_IPS[@]}"; do
     #export SGLANG_SIMULATE_ROUND_ROBIN_EXPERTS=1
      #--deepep-mode auto \
     #export SGLANG_NPU_USE_MULTI_STREAM=1
-    #export LD_LIBRARY_PATH="/mnt/share/w00889861/fuseep_decode/lib:$LD_LIBRARY_PATH"
+    #export LD_LIBRARY_PATH="/mnt/share/w/fuseep_decode/lib:$LD_LIBRARY_PATH"
 
     echo "========================================"
     echo "Launching GLM5.2 Decode node ${i}"
