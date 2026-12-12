@@ -1,5 +1,7 @@
 服务
+
 '''
+
 #!/bin/bash
 
 # ===== Cleanup =====
@@ -282,7 +284,9 @@ exit 1
 #--speculative-algorithm EAGLE \
 #      --speculative-num-steps 2 --speculative-eagle-topk 1 --speculative-num-draft-tokens 3 \
 '''
+
 router
+
 '''
 # 取消代理设置
 unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy
@@ -301,9 +305,12 @@ sgl-router \
     2>&1 | tee sglang_server_roter_$(date +%Y%m%d_%H%M%S).log
 
 '''
+
 L3
 mooncake
+
 '''
+
 {
   "metadata_type": "p2p",
   "rpc_server_hostname": "80.5.17.37",
@@ -337,8 +344,11 @@ mooncake_master \
     --metrics_host=127.0.0.1 \
     --metrics_port=19193 \
     --eviction_high_watermark_ratio=0.95
+
 '''
+
 压测
+
 '''
 #!/usr/bin/env bash
 
@@ -455,4 +465,5 @@ while true; do
     
     echo "" >> "${LOG_FILE}"
 done
+
 '''
