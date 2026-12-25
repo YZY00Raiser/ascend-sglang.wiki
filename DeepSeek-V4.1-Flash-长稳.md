@@ -1,226 +1,93 @@
 ## 服务
 
 ```bash
-#!/bin/bash
-# RP4 1P1D MegaMoE 变体: 67=Prefill, 66=Decode
-# 优化版 v2: chunk 32768(每rank 4096) + DSPARK gamma5 + overlap plan stream + D 侧 multi-stream
-#   - target: prefill=alltoallv, decode=fused_op (arch22 fused prefill 容量<=4096, 128k 场景先只开 decode)
-#   - DSPARK draft 几何(128e/topk3)与 target(384e/topk6)不同, 不能共享对称 buffer,
-#     draft 强制非融合: prefill=alltoallv, decode=low_latency
-# 其余参数与 serve_pd.sh 保持一致以便对比
-
-# ===== Cleanup =====
-unset https_proxy http_proxy HTTPS_PROXY HTTP_PROXY ASCEND_LAUNCH_BLOCKING
-
-pkill -9 python  2>/dev/null || true
-pkill -9 sglang 2>/dev/null || true
-
-# ===== Environment =====
-echo performance | tee /sys/devices/system/cpu/cpufreq/policy*/scaling_governor 2>/dev/null || true
-sysctl -w vm.swappiness=0
-sysctl -w kernel.numa_balancing=0
-source /usr/local/Ascend/ascend-toolkit/latest/set_env.sh
+#!/usr/bin/env bash
+set -eo pipefail
+# 集群地址在脚本内指定，按实际环境修改；prefill/decode 各自的通信网卡独立设置
+P_HOST=192.0.2.10
+D_HOST=192.0.2.11
+P_NET_IF=eth0
+D_NET_IF=eth0
+# MODEL_PATH/HOST/PORT 可用环境变量覆盖；P_PORT/D_PORT 在此显式设置
+MODEL_PATH=${MODEL_PATH:-/weights}
+P_PORT=${PORT:-32151}
+D_PORT=${PORT:-32152}
+# 用法：bash serve.sh（无参数），根据本机 IP 自动判断 prefill/decode；Router 见 router.sh
+if [[ $# -gt 0 ]];then
+ echo "用法：bash serve.sh（无参数；Router 请用 router.sh）" >&2
+ exit 2
+fi
+unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY ASCEND_LAUNCH_BLOCKING HCCL_HOST_SOCKET_PORT_RANGE HCCL_DETERMINISTIC
+# 扫描本机全部 IPv4 地址，命中 P_HOST 为 prefill、命中 D_HOST 为 decode，并选用对应网卡
+local_ip=$(ip -4 -o addr show 2>/dev/null | awk '{split($4,a,"/");print a[1]}' || true)
+for a in $local_ip;do
+ if [[ $a = "$P_HOST" ]];then
+  role=prefill; NET_IF=$P_NET_IF; break
+ elif [[ $a = "$D_HOST" ]];then
+  role=decode; NET_IF=$D_NET_IF; break
+ fi
+done
+if [[ -z ${role:-} ]];then
+ echo "本机 IPv4 地址与 P_HOST=$P_HOST、D_HOST=$D_HOST 均不一致，无法判断角色" >&2
+ exit 2
+fi
+echo "本机地址 $a → 角色 $role，通信网卡 $NET_IF"
+source /usr/local/Ascend/cann/set_env.sh
 source /usr/local/Ascend/nnal/atb/set_env.sh
+lib=$(python3 -c 'import importlib.util,pathlib;print(pathlib.Path(importlib.util.find_spec("mooncake").origin).parent.parent)')
+driver=/usr/local/Ascend/driver/lib64
+export LD_LIBRARY_PATH=$lib/memfabric_hybrid/lib:$lib/mooncake:$driver/driver:$driver/common:$driver:$LD_LIBRARY_PATH
+export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+export HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+export XDG_CACHE_HOME=$PWD/cache TRITON_CACHE_DIR=$PWD/cache/triton TORCH_EXTENSIONS_DIR=$PWD/cache/torch CANNBOTDSL_CACHE_DIR=$PWD/cache/cannbot
+mkdir -p "$TORCH_EXTENSIONS_DIR" "$TRITON_CACHE_DIR" "$CANNBOTDSL_CACHE_DIR"
+export HCCL_SOCKET_IFNAME=$NET_IF GLOO_SOCKET_IFNAME=$NET_IF
+export HCCL_CONNECT_TIMEOUT=300 HCCL_EXEC_TIMEOUT=900 HCCL_OP_EXPANSION_MODE=AIV
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True STREAMS_PER_DEVICE=32
+export SGLANG_SET_CPU_AFFINITY=1 TASK_QUEUE_ENABLE=1 INF_NAN_MODE_FORCE_DISABLE=1 OMP_NUM_THREADS=2
+export SGLANG_ENABLE_OVERLAP_PLAN_STREAM=1 SGLANG_NPU_USE_MULTI_STREAM=1
+export SGLANG_DSV4_FP4_EXPERTS=True SGLANG_OPT_FUSE_WQA_WKV=1 SGLANG_OPT_BF16_FP32_GEMM_ALGO=torch
+export SGLANG_OPT_USE_OVERLAP_STORE_CACHE=False SGLANG_OPT_USE_FUSED_HASH_TOPK=False
+export SGLANG_OPT_USE_TILELANG_MHC_PRE=False SGLANG_OPT_DEEPGEMM_HC_PRENORM=False SGLANG_OPT_USE_TILELANG_MHC_POST=False SGLANG_OPT_FP8_WO_A_GEMM=False
+export SGLANG_COMPRESSOR_PREFILL_USE_TRITON=1 SGLANG_COMPRESSOR_DECODE_USE_TRITON=1 SGLANG_NPU_ATTN_BACKEND_NEEDS_CPU_SEQ_LENS=0
+export SGLANG_DEFAULT_THINKING=1 SGLANG_DSV4_REASONING_EFFORT=max SGLANG_DSV4_GRAPH_MAX_SEQ=131072
+export SGLANG_DSPARK_USE_GREEDY_DRAFT=1 SGLANG_ENABLE_SPEC_V2=1 SGLANG_RAGGED_VERIFY_MODE=static SGLANG_DSPARK_FAST_KERNEL=0 FORCE_DRAFT_MODEL_NON_QUANT=1
+export SGLANG_NPU_FUSE_MEGA_MOE_INPUTS=1 SGLANG_NPU_DIRECT_DSPARK_SPARSE=1 SGL_IDLE_COALESCE_MS=0
+export ENABLE_ASCEND_TRANSFER_WITH_MOONCAKE=1 MF_DEVICE_URMA_ENABLE_UBOE=1 MF_HYBM_USE_VMM_SEGMENT=1 MF_LOG_LEVEL=2
+export MF_PROTOCOL=device_urma MF_TRANSFER_TIMEOUT=10000 MC_USE_TENT=1 MC_TENT_CONF=$PWD/memfabric_tent.json
+if [[ $role = prefill ]];then
+ ip=$P_HOST; tails=32; frac=0.86
+ export HCCL_BUFFSIZE=128
+ extra=(--port $P_PORT --disaggregation-bootstrap-port 32155 --max-running-requests 96 --max-total-tokens 327680
+  --chunked-prefill-size 215040 --max-prefill-tokens 262144 --optimistic-prefill-attempts 1 --prefill-max-requests 2 --pp-max-micro-batch-size 4
+  --engram-config '{"placement":"cpu","pool":{"store_url":"tcp://127.0.0.1:18626"}}'
+  --enable-prefill-delayer --prefill-delayer-max-delay-passes 96 --disable-decode-cuda-graph
+  --ep-num-redundant-experts 8 --eplb-rebalance-num-iterations 16 --expert-distribution-recorder-buffer-size 16 --expert-balancedness-report-mode server_log --eplb-min-rebalancing-utilization-threshold 0.89
+  --moe-ascend-ops-config '{"prefill":"alltoallv","decode":"low_latency"}')
+elif [[ $role = decode ]];then
+ ip=$D_HOST; tails=0; frac=0.91
+ export SGLANG_NPU_DSV41_VERIFY_OVERLAP=1 SGLANG_NPU_DSV41_DP_FOLD_ACCEPT=1
+ export SGLANG_DEEPEP_NUM_MAX_DISPATCH_TOKENS_PER_RANK=288
+ export HCCL_BUFFSIZE=400 SGLANG_DISAGGREGATION_WAITING_TIMEOUT=1200
+ extra=(--port $D_PORT --stream-interval 16 --max-running-requests 256 --max-total-tokens 4587520 --chunked-prefill-size -1
+  --cuda-graph-bs-decode 1 2 4 8 12 16 20 24 28 32
+  --ep-num-redundant-experts 16 --eplb-rebalance-num-iterations 2048 --expert-distribution-recorder-buffer-size 1000 --eplb-rebalance-layers-per-chunk 1
+  --moe-ascend-ops-config '{"prefill":"alltoallv","decode":"fused_op","fused_op_max_tokens_per_rank":192}')
+fi
+export SGLANG_HOST_IP=$ip MOONCAKE_LOCAL_HOSTNAME=$ip
+ulimit -c 0
+exec python3 -m sglang.launch_server --model-path "$MODEL_PATH" --served-model-name dsv4 --host "${HOST:-$ip}" \
+ --disaggregation-mode "$role" --disaggregation-transfer-backend mooncake --nccl-port 32157 \
+ --tp-size 8 --attn-dp-size 8 --enable-dp-lm-head --tokenizer-worker-num 8 \
+ --device npu --page-size 128 --trust-remote-code --attention-backend dsv4 --language-model-only \
+ --load-balance-method round_robin --swa-prefix-tails "$tails" --context-length 135168 --mem-fraction-static "$frac" --kv-cache-dtype auto \
+ --json-model-override-args '{"architectures":["DeepseekV4ForCausalLM"]}' --reasoning-parser deepseek-v4 \
+ --ep-size 8 --moe-a2a-backend ascend_ops --enable-eplb --ep-dispatch-algorithm dynamic \
+ --enable-metrics --enable-cache-report --disable-prefill-cuda-graph --enable-decoder-swa-bounded-replay \
+ --speculative-algorithm DSPARK --speculative-moe-ascend-ops-config '{"decode":"low_latency"}' \
+ --speculative-draft-attention-backend ascend --speculative-num-draft-tokens 6 --speculative-dspark-block-size 5 \
+ --watchdog-timeout 1800 "${extra[@]}"
 
-#export PYTHONPATH=$HOME/repos/sglang-ascend/python:$PYTHONPATH
-
-export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
-export STREAMS_PER_DEVICE=32
-export SGLANG_SET_CPU_AFFINITY=1
-
-export FORCE_DRAFT_MODEL_NON_QUANT=1
-export SGLANG_DSV4_FP4_EXPERTS=True
-export SGLANG_DEFAULT_THINKING=1
-export SGLANG_DSV4_REASONING_EFFORT=max
-export SGLANG_RAGGED_VERIFY_MODE=static
-export SGLANG_ENABLE_OVERLAP_PLAN_STREAM=1
-# PR Ascend/sglang#1589: DSV4.1 A3 page8 indexer + fused GMM1
-# PR1589 off (memory pressure): export SGLANG_ENABLE_TP_MEMORY_INBALANCE_CHECK=0
-# page8 ACLNN op not in PR1172 wheel; keep off until kernel ships it
-# PR1589 off (memory pressure): export SGLANG_OPT_DSV41_A3_PAGE8_INDEXER=0
-# PR1589 off (memory pressure): export SGLANG_OPT_DSV41_A3_PAGED_VERIFY_INDEXER=0
-# PR1589 off (memory pressure): export SGLANG_OPT_DSV41_A3_PAGED_EXTEND_INDEXER=0
-# PR1589 off (memory pressure): export SGLANG_NPU_ENABLE_FUSED_GMM_SWIGLU_QUANT=0
-export SGLANG_DEEPEP_NUM_MAX_DISPATCH_TOKENS_PER_RANK=16
-export TRANSFORMERS_VERBOSITY=error
-
-unset HCCL_IF_IP 2>/dev/null || true
-unset HCCL_SOCKET_FAMILY 2>/dev/null || true
-unset RANK_TABLE_FILE 2>/dev/null || true
-
-export MODEL_PATH=/home/weights/DeepSeek-V4.1-Flash-1017-w4a8
-SERVED_MODEL_NAME=dsv4
-
-P_IPS=(
-  "61.47.19.75"
-)
-P_IFS=(
-  "enp196s0f0"
-)
-D_IPS=(
-  "61.47.19.76"
-)
-D_IFS=(
-  "enp196s0f0"
-)
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-MOONCAKE_PACKAGE_DIR="$(python3 -c 'import pathlib,mooncake; print(pathlib.Path(mooncake.__file__).parent)' | tail -1)"
-MEMFABRIC_PACKAGE_DIR="$(python3 -c 'import pathlib,memfabric_hybrid; print(pathlib.Path(memfabric_hybrid.__file__).parent)' | tail -1)"
-export LD_LIBRARY_PATH="$MEMFABRIC_PACKAGE_DIR/lib:$MOONCAKE_PACKAGE_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export MF_PROTOCOL=device_sdma
-export MC_USE_TENT=1
-export MC_TENT_CONF="$ROOT/memfabric_tent.json"
-export ENABLE_ASCEND_TRANSFER_WITH_MOONCAKE=true
-#export ASCEND_MF_STORE_URL="tcp://61.47.19.67:31001"
-
-NUM_NPUS_PER_NODE=16
-P_NNODES=${#P_IPS[@]}
-D_NNODES=${#D_IPS[@]}
-P_TP_SIZE=$(( P_NNODES * NUM_NPUS_PER_NODE ))
-D_TP_SIZE=$(( D_NNODES * NUM_NPUS_PER_NODE ))
-P_DP_SIZE=8
-D_DP_SIZE=8
-
-P_MASTER="${P_IPS[0]}"
-D_MASTER="${D_IPS[0]}"
-P_DIST_INIT="${P_MASTER}:5567"
-D_DIST_INIT="${D_MASTER}:5569"
-
-LOCAL_HOST1=$(hostname -I | awk '{print $1}')
-LOCAL_HOST2=$(hostname -I | awk '{print $2}')
-export SGLANG_DSPARK_NVLINK_VOCAB_GATHER=0
-
-# ===== Launch Prefill (67) ====================================
-for i in "${!P_IPS[@]}"; do
-  if [[ "$LOCAL_HOST1" == "${P_IPS[$i]}" || "$LOCAL_HOST2" == "${P_IPS[$i]}" ]]; then
-    export HCCL_SOCKET_IFNAME="${P_IFS[$i]}"
-    export GLOO_SOCKET_IFNAME="${P_IFS[$i]}"
-    export DEEPEP_HCCL_BUFFSIZE=384
-    export SGLANG_ENABLE_WAR_BARRIER=1
-    export SGLANG_FORCE_COARSE_WAR_BARRIER=1
-    export SGLANG_MOONCAKE_MAX_TRANSFER_BATCH_INDICES=64
-
-    if ! ss -tln | grep -q ':50193 '; then
-      nohup mooncake_master --rpc_port 50193 --metrics_port 19193 \
-        > "$HOME/log/mooncake_master_pd.log" 2>&1 &
-      sleep 2
-    fi
-
-    echo "========================================"
-    echo "Launching DSV4.1-w4a8 Prefill (MegaMoE) node ${i}"
-    echo "========================================"
-
-    python3 -m sglang.launch_server \
-      --model-path ${MODEL_PATH} \
-      --served-model-name "${SERVED_MODEL_NAME}" \
-      --page-size 128 \
-      --host 0.0.0.0 \
-      --port 30000 \
-      --nnodes ${P_NNODES} \
-      --node-rank ${i} \
-      --dist-init-addr ${P_DIST_INIT} \
-      --tp-size 16 \
-      --attn-dp-size 8 \
-      --enable-dp-lm-head \
-      --load-balance-method round_robin \
-      --disaggregation-mode prefill \
-      --disaggregation-transfer-backend mooncake \
-      --disaggregation-bootstrap-port 8998 \
-      --trust-remote-code \
-      --attention-backend dsv4 \
-      --tokenizer-worker-num 16 \
-      --device npu \
-      --watchdog-timeout 9000 \
-      --max-running-requests 16 \
-      --mem-fraction-static 0.85 \
-      --kv-cache-dtype auto \
-      --max-prefill-tokens 131072 \
-      --chunked-prefill-size 32768 \
-      --moe-a2a-backend ascend_ops \
-      --moe-ascend-ops-config '{"prefill":"alltoallv","decode":"fused_op","fused_op_max_tokens_per_rank":64}' \
-      --disable-prefill-cuda-graph \
-      --enable-metrics \
-      --language-model-only \
-      --json-model-override-args '{"architectures": ["DeepseekV4ForCausalLM"], "quantization_config": null}' \
-      --speculative-algorithm DSPARK \
-      --speculative-draft-model-path "${MODEL_PATH}" \
-      --speculative-draft-model-quantization modelslim \
-      --speculative-dspark-block-size 5 \
-      --speculative-num-draft-tokens 6 \
-      --speculative-moe-ascend-ops-config '{"prefill":"alltoallv","decode":"low_latency"}' \
-      --enable-hierarchical-cache \
-      --hicache-ratio 2 \
-      --hicache-io-backend kernel_ascend \
-      --hicache-mem-layout page_first \
-      --hicache-write-policy write_through \
-      --hicache-storage-prefetch-policy wait_complete \
-      --hicache-storage-backend mooncake \
-      --hicache-storage-backend-extra-config '{"master_server_address":"127.0.0.1:50193","master_metrics_port":19193,"metadata_server":"P2PHANDSHAKE","protocol":"ascend","global_segment_size":"8gb","local_hostname":"127.0.0.1","extra_backend_tag":"dsv41-rp4-pd"}' \
-      --reasoning-parser deepseek-v41 \
-    --tool-call-parser deepseekv41 \
-    --watchdog-timeout 9000 \
-    --allow-auto-truncate \
-    2>&1 | tee sglang_server_prefil_2_$(date +%Y%m%d_%H%M%S).log
-    exit 1
-  fi
-done
-
-# ===== Launch Decode (66) =====================================
-for i in "${!D_IPS[@]}"; do
-  if [[ "$LOCAL_HOST1" == "${D_IPS[$i]}" || "$LOCAL_HOST2" == "${D_IPS[$i]}" ]]; then
-    export HCCL_SOCKET_IFNAME="${D_IFS[$i]}"
-    export GLOO_SOCKET_IFNAME="${D_IFS[$i]}"
-    export DEEPEP_HCCL_BUFFSIZE=256
-    export SGLANG_NPU_USE_MULTI_STREAM=1
-
-    echo "========================================"
-    echo "Launching DSV4.1-w4a8 Decode (MegaMoE) node ${i}"
-    echo "========================================"
-
-    python3 -m sglang.launch_server \
-      --model-path ${MODEL_PATH} \
-      --served-model-name "${SERVED_MODEL_NAME}" \
-      --host 0.0.0.0 \
-      --port 30000 \
-      --nnodes ${D_NNODES} \
-      --node-rank ${i} \
-      --dist-init-addr ${D_DIST_INIT} \
-      --tp-size 16 \
-      --attn-dp-size 8 \
-      --enable-dp-lm-head \
-      --load-balance-method round_robin \
-      --disaggregation-mode decode \
-      --disaggregation-transfer-backend mooncake \
-      --trust-remote-code \
-      --attention-backend dsv4 \
-      --device npu \
-      --watchdog-timeout 9000 \
-      --max-running-requests 32 \
-      --mem-fraction-static 0.83 \
-      --moe-a2a-backend ascend_ops \
-      --moe-ascend-ops-config '{"prefill":"alltoallv","decode":"fused_op","fused_op_max_tokens_per_rank":64}' \
-      --cuda-graph-bs-decode 1 2 4 8 10 12 \
-      --tokenizer-worker-num 8 \
-      --enable-metrics \
-      --language-model-only \
-      --json-model-override-args '{"architectures": ["DeepseekV4ForCausalLM"], "quantization_config": null}' \
-      --speculative-algorithm DSPARK \
-      --speculative-draft-model-path "${MODEL_PATH}" \
-      --speculative-draft-model-quantization modelslim \
-      --speculative-dspark-block-size 5 \
-      --speculative-num-draft-tokens 6 \
-      --speculative-moe-ascend-ops-config '{"prefill":"alltoallv","decode":"low_latency"}' \
-    --reasoning-parser deepseek-v41 \
-    --tool-call-parser deepseekv41 \
-    --watchdog-timeout 9000 \
-    --allow-auto-truncate \
-    2>&1 | tee sglang_server_decode_2_$(date +%Y%m%d_%H%M%S).log
-    exit 1
-  fi
-done
-
-echo "ERROR: local IPs [${LOCAL_HOST1} ${LOCAL_HOST2}] not found in P_IPS=[${P_IPS[*]}] or D_IPS=[${D_IPS[*]}]"
-exit 1
 ```
 
 ```bash
